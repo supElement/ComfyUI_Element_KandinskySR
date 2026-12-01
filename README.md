@@ -67,7 +67,7 @@ pip install -r requirements.txt
 
 ---
 
-## 图像超分模型（Kandinsky-ImageSR-2.0）  
+## 图像超分模型
 
 首次执行时，**Element_KandinskySR Model Loader** 将自动从 [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) 下载两个必需的权重文件。
 
@@ -91,7 +91,7 @@ pip install -r requirements.txt
 > **手动安装注意事项：**
 > 如果你已手动放置了文件，请将 **Element_KandinskySR Model Loader** 节点中的 `download_if_missing` 选项设置为 **`False`**（取消勾选），以防止节点尝试重新下载它们。
 
-## 视频超分模型（Kandinsky 6.0 VSR 2.0）
+## 视频超分模型
 
 **Element_KandinskySR Video Model Loader** 在首次执行时从 [kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) 下载完整 Diffusers 捆绑包（合计约 17.4 GB）。这必须是一个完整捆绑包，三个组件及其 `config.json` 缺一不可；如果手动下载，请保持目录结构：
 
