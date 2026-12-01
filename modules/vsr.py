@@ -366,7 +366,7 @@ class _SRRun:
         seed,
         num_steps,
         tiles_batch_size,
-        noise_multiplier=1.0,
+        detail_strength=1.0,
         shift=None,
         anchor_in=None,
         anchor_spec=None,
@@ -384,7 +384,7 @@ class _SRRun:
                 head_dim=int(diffusion_model.head_dim),
             )
         settings = sampling.sampling_settings(self.sr_model)
-        noise_scale = float(settings["lq_noise_scale"]) * noise_multiplier
+        noise_scale = float(settings["lq_noise_scale"])
         noise_type = str(settings["lq_noise_type"])
         if noise_type == "ddpm":
             # The ddpm start keeps the variance at 1 only while the scale is <= 1.
@@ -432,6 +432,10 @@ class _SRRun:
                 lock_mask,
                 lock_values,
             )
+            if detail_strength < 1.0:
+                # Mix the DiT result with the latent upscaler's own output: 0 keeps the upscaler alone.
+                upscaled = lq_latent.to(latent.device, torch.float32)
+                latent = latent.float() * detail_strength + upscaled * (1.0 - detail_strength)
             if anchors_out is not None:
                 per_tile = latent.reshape(batch, -1, *latent.shape[1:])
                 begin = per_tile.shape[1] - keep_anchor if keep_offset is None else keep_offset
@@ -467,7 +471,7 @@ def upscale_video(
     images,
     upscale_factor="2.25",
     seed=int(RUN_DEFAULTS["seed"]),
-    lq_noise_multiplier=1.0,
+    detail_strength=1.0,
     shift=5.0,
     overlap=float(RUN_DEFAULTS["overlap"]),
     tiles_batch_size=1,
@@ -591,7 +595,7 @@ def upscale_video(
                 seed=seed,
                 num_steps=int(RUN_DEFAULTS["num_steps"]),
                 tiles_batch_size=tiles_batch_size,
-                noise_multiplier=lq_noise_multiplier,
+                detail_strength=detail_strength,
                 shift=shift,
                 anchor_in=anchors,
                 anchor_spec=anchor_spec,
