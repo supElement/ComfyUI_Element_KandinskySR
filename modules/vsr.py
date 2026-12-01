@@ -479,14 +479,14 @@ def comfy_images_to_tchw_uint8(images, chunk_frames=16):
 
 
 def sr_frames_to_comfy_images(frames, chunk_frames=16):
-    # The float IMAGE is 4x the uint8 buffer; fill it chunk by chunk so no
-    # second whole-clip float copy exists beside it.
-    total, channels, height, width = frames.shape
+    # Stitched output is [C, T, H, W]; the float IMAGE is 4x that uint8 buffer,
+    # so fill it chunk by chunk instead of holding a second whole-clip copy.
+    channels, total, height, width = frames.shape
     out = torch.empty((total, height, width, channels), dtype=torch.float32)
     frames = frames.detach().cpu()
     for start in range(0, total, chunk_frames):
-        chunk = frames[start : start + chunk_frames].float().div_(255.0)
-        out[start : start + chunk.shape[0]] = chunk.permute(0, 2, 3, 1)
+        chunk = frames[:, start : start + chunk_frames].float().div_(255.0)
+        out[start : start + chunk.shape[1]] = chunk.permute(1, 2, 3, 0)
     return out
 
 

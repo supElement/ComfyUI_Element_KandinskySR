@@ -34,6 +34,74 @@ FP32_KEYS = ("modulation.", "time_embed_table", "visual_modulation_table", "xatt
 ACTIVATION_BYTES_PER_TILE = 768 * 1024 * 1024
 
 
+_SAGE_PROBES = {
+    # sm89 dispatch of sageattn() lands on the FP8 PV kernel, which crashes in
+    # some builds; the INT8-QK/FP16-PV kernel is the sm80 path and still works.
+    "default": "sageattention.sageattn(q, q, q, is_causal=False, tensor_layout='HND', sm_scale=None, smooth_k=False)",
+    "fp16_pv": (
+        "sageattention.sageattn_qk_int8_pv_fp16_cuda("
+        "q, q, q, is_causal=False, tensor_layout='HND', pv_accum_dtype='fp32')"
+    ),
+}
+_SAGE_PROBE_TEMPLATE = """
+import torch, sageattention
+q = torch.zeros((1, 1, 64, 64), device="cuda", dtype=torch.float16)
+{call}
+torch.cuda.synchronize()
+"""
+_sage_probes = {}
+
+
+def _sage_native_probe(variant):
+    # A broken sageattention kernel aborts the process inside the CUDA launch,
+    # which no Python try/except can intercept, so test it out of process once.
+    if variant not in _sage_probes:
+        import subprocess
+        import sys
+
+        code = _SAGE_PROBE_TEMPLATE.format(call=_SAGE_PROBES[variant])
+        try:
+            result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300)
+            if result.returncode == 0:
+                _sage_probes[variant] = (True, "")
+            else:
+                lines = (result.stderr or result.stdout).strip().splitlines()
+                reason = next((line for line in lines if "Error" in line or "error" in line), lines[-1])
+                _sage_probes[variant] = (False, reason)
+        except Exception as exc:
+            _sage_probes[variant] = (False, str(exc))
+    return _sage_probes[variant]
+
+
+def attention_sage_fp16_pv(q, k, v, heads, mask=None, attn_precision=None, skip_reshape=False, skip_output_reshape=False, **kwargs):
+    """Comfy's HND/NHD contract on top of the sm89-safe INT8-QK/FP16-PV kernel."""
+    if mask is not None:
+        return comfy_attention.attention_pytorch(
+            q, k, v, heads, mask=mask, attn_precision=attn_precision,
+            skip_reshape=skip_reshape, skip_output_reshape=skip_output_reshape, **kwargs,
+        )
+    import sageattention
+
+    batch = q.shape[0]
+    if skip_reshape:
+        dim_head = q.shape[-1]
+        out = sageattention.sageattn_qk_int8_pv_fp16_cuda(
+            q, k, v, is_causal=False, tensor_layout="HND", pv_accum_dtype="fp32"
+        )
+        if skip_output_reshape:
+            return out
+        return out.transpose(1, 2).reshape(batch, -1, heads * dim_head)
+    dim_head = q.shape[-1] // heads
+    out = sageattention.sageattn_qk_int8_pv_fp16_cuda(
+        q.view(batch, -1, heads, dim_head), k.view(batch, -1, heads, dim_head),
+        v.view(batch, -1, heads, dim_head),
+        is_causal=False, tensor_layout="NHD", pv_accum_dtype="fp32",
+    )
+    if skip_output_reshape:
+        return out.transpose(1, 2)
+    return out.reshape(batch, -1, heads * dim_head)
+
+
 def attention_fn(mode):
     if mode == "sdpa":
         return comfy_attention.attention_pytorch
@@ -41,7 +109,18 @@ def attention_fn(mode):
         if not comfy_attention.SAGE_ATTENTION_IS_AVAILABLE:
             logging.warning("Kandinsky SR: sageattention is not installed, using PyTorch SDPA.")
             return comfy_attention.attention_pytorch
-        return comfy_attention.attention_sage
+        ok, reason = _sage_native_probe("default")
+        if ok:
+            return comfy_attention.attention_sage
+        major, minor = torch.cuda.get_device_capability()
+        if (major, minor) == (8, 9):
+            ok, fp16_reason = _sage_native_probe("fp16_pv")
+            if ok:
+                logging.warning("Kandinsky SR: sageattention's sm89 FP8 kernel crashes (%s), using its FP16-PV kernel.", reason)
+                return attention_sage_fp16_pv
+            reason = fp16_reason
+        logging.warning("Kandinsky SR: sageattention is unusable on this GPU/torch build (%s), using PyTorch SDPA.", reason)
+        return comfy_attention.attention_pytorch
     return comfy_attention.optimized_attention
 
 
