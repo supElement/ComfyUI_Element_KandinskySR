@@ -38,7 +38,7 @@ Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnif
 
 - **x2 and x4 Magnification** - Supports arbitrary size `IMAGE` input; batched images will be upscaled one by one
 - **Seamless Tiling** - Mixes 1024px output image blocks using boundary-aware Hanning windows, completely consistent with reference pipeline
-- **Creative Control** - Supports nine calibration strengths preset for each magnification level
+- **Creativity Control** - Supports nine calibration strengths preset for each magnification level
 - **Optional torch.compile** - After a brief first compilation, Transformer speed improves by about 30%
 - **Video Super-Resolution** - Separate node, x2 / x2.25 / x4; aligns frames to 24 fps (high frame rate decimation, low frame rate preservation), processes by `segment_frames` windows (default 361 frames / 15 seconds per segment) with inter-segment anchoring and overlapping area cross-fading, no truncation, output frame count remains unchanged; adjacent blocks fused using Hanning windows
 - **Scale-Matched Latent Space Amplifier** - 2x and 2.25x use `2x` weights, 4x uses `4x` weights, loader loads only one as needed
@@ -48,7 +48,7 @@ Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnif
 | Node | Description |
 |------|-------------|
 | **Element_KandinskySR Model Loader** | Download (if needed) and load Transformer and FLUX VAE |
-| **Element_KandinskySR Upscale** | Upscale image x2 or x4 |
+| **Element_KandinskySR Upscale** | Upscale images x2 or x4 |
 | **Element_KandinskySR Video Model Loader** | Download (if needed) and load video SR DiT, 3D KVAE, and latent space amplifier |
 | **Element_KandinskySR Video Upscale** | Upscale video frames x2, x2.25, or x4 |
 
@@ -122,9 +122,9 @@ The **Element_KandinskySR Video Model Loader** downloads the full Diffusers bund
 | `upscale_factor` (Magnification Factor) | Default `4`; optional `4`, `2` | The model was trained on both. |
 | `creativity` (Creativity) | Default `4`; range `0–8` | Calibration step strength. Lower values are closer to the input original; higher values create more texture. |
 | `overlap` (Overlap) | Default `0.25`; range `0–0.75` | Tile overlap. The larger the value, the smoother the seams, but slower the speed. |
-| `tile_batch_size` (Tile Batch Size) | Default `1` | Number of tiles processed together. The model is constrained by computation, and larger batches only increase memory (about 2.5 GB more per tile). |
-| `precision` (Precision) | Default `bf16`; optional `fp32` | `bf16` matches the reference; `fp32` doubles memory. |
-| `attention` (Attention Mechanism) | Default `auto`; optional `sdpa`, `sage` | `auto` follows ComfyUI's attention settings; `sdpa` and `sage` force the specified method. |
+| `tile_batch_size` (Tile Batch Size) | Default `1` | Number of tiles processed together. The model is constrained by computation, and larger batches only increase VRAM (about 2.5 GB more per tile). |
+| `precision` (Precision) | Default `bf16`; optional `fp32` | `bf16` matches the reference; `fp32` doubles the memory. |
+| `attention` (Attention Mechanism) | Default `auto`; optional `sdpa`, `sage` | `auto` follows ComfyUI's attention settings; `sdpa` and `sage` enforce the specified method. |
 | `torch_compile` | Disabled by default | Requires Triton (`triton-windows` on Windows). |
 
 > The model is deterministic: no noise, so no random seed (seed).
@@ -133,27 +133,27 @@ The **Element_KandinskySR Video Model Loader** downloads the full Diffusers bund
 
 | Parameter | Default / Values | Description |
 |---|---|---|
-| `latent_upscaler` (Loader Option) | Default `2x`; `2x` for 2x, 2.25x, `4x` for 4x | The loader instantiates only one of the selected; the image upscaling node does not use it. |
-| `attention` (Loader Option) | Default `auto`; optional `sdpa`, `sage`, `nabla` | `auto` follows ComfyUI's attention settings; the rest force the specified method. `sage` requires SageAttention installation. See below. |
+| `latent_upscaler` (Loader Option) | Default `2x`; `2x` for 2x, 2.25x, `4x` for 4x | The loader instantiates only the one selected; the image upscaling node does not use it. |
+| `attention` (Loader Option) | Default `auto`; optional `sdpa`, `sage`, `nabla` | `auto` follows ComfyUI's attention settings; the rest enforce the specified method. `sage` requires SageAttention installation. See below. |
 | `upscale_factor` (Magnification Factor) | Default `2.25`; optional `2`, `2.25`, `4` | 2.25x first bilinearly upscales 1.125x in pixel space, then runs the 2x tile process. |
-| `seed` (Random Seed) | Default `42` | Starting degradation noise seed; same seed results are reproducible, changing seed varies. |
-| `detail_strength` (Redraw Strength) | Default `1.0`; range `0–1.0` | DiT result mixing ratio with latent upscaler output: `1.0` is the full 2-step redraw, lower values retain more latent from upscaling (smoother, closer to original), `0` outputs only the latent upscaler result. See below. |
-| `shift` (Time Offset) | Default `5.0` (distilled training value); range `0.1–20` | π-Flow time reparameterization `σ = shift·t/(1+(shift−1)·t)`: lower the value, the noise for the second DiT call is lower, the result is more conservative, closer to the original (less AI-like); higher the value, more redraw and texture. See below. |
+| `seed` (Random Seed) | Default `42` | Starting degradation noise seed; same seed results are reproducible, changing the seed varies. |
+| `detail_strength` (Redraw Strength) | Default `1.0`; range `0–1.0` | DiT result mixing ratio with latent upscaler output: `1.0` is full 2-step redraw, lower values preserve more latent from upscaling (smoother, closer to original), `0` outputs only the latent upscaler result. See below. |
+| `shift` (Time Offset) | Default `5.0` (distilled training value); range `0.1–20` | π-Flow time reparameterization `σ = shift·t/(1+(shift−1)·t)`: lower the value, the noise for the second DiT call is lower, the result is more conservative, closer to the original (less AI flavor); higher the value, more redraw and texture. See below. |
 | `overlap` (Overlap) | Default `0.2` | Matches the reference; larger the value, smoother the seams, but slower the speed. |
-| `tiles_batch_size` (Tile Batch Size) | Default `1` | Number of tiles processed together for denoising; each additional tile adds about 3 GB of VRAM (361 frames, 2x/2.25x scale). |
-| `frame_rate` (Frame Rate) | Default `24` | Above 24 fps frames are sampled at fixed steps to 24 fps; below 24 fps retains original rate (slightly deviates from training distribution). Output frame rate is given by the node's `frame_rate` output. |
-| `segment_frames` (Segment Frame Count) | Default `361` (`1 + 8×45`, 15 seconds at 24 fps); values `1、9、…、361` (steps of 8) | Video longer than this is split into multiple windows for segment-by-segment processing without truncation. See below. |
-| `context_frames` (Inter-Segment Overlap Frame Count) | Default `32` (1.3 seconds at 24 fps); values `0、8、16、32` (steps of 8); actual overlap rounded up to `1 + 4k` (default 33 frames) | Half of the overlap anchors to the SR latent of the previous window, with the entire overlap cross-fading; `0` means no anchoring, hard cut between segments. See below. |
+| `tiles_batch_size` (Tile Batch Size) | Default `1` | Number of tiles forming a batch for denoising; each additional tile adds about 3 GB VRAM (361 frames, 2x/2.25x scale). |
+| `frame_rate` (Frame Rate) | Default `24` | Above 24 fps frames are sampled at a fixed step to 24 fps; below 24 fps retains original rate (slightly deviates from training distribution). Output frame rate is given by the node's `frame_rate` output. |
+| `segment_frames` (Segment Frame Count) | Default `361` (`1 + 8×45`, 15 seconds at 24 fps); values `1、9、…、361` (steps of 8) | Video longer than this length is split into multiple windows for segment-by-segment processing without truncation. See below. |
+| `context_frames` (Overlap Frame Count Between Segments) | Default `32` (1.3 seconds at 24 fps); values `0、8、16、32` (steps of 8); actual overlap rounded up to `1 + 4k` (default 33 frames) | Half of the overlap anchors to the SR latent of the previous window, with the entire overlap cross-fading; `0` means no anchoring, hard cut between segments. See below. |
 
-> **`detail_strength`**: Mixing in latent space, `latent_out = w·DiT result + (1−w)·latent upscaler output`, then decoded once. `1.0` is the model's original 2-step output; lowering it retains more from the latent upscaler, smoother, closer to the input original; `0` completely skips the DiT result, at which point the seed no longer applies. This 2-step distilled checkpoint has no tunable denoise steps (fixed 2 DiT forward passes), redraw strength can be controlled by this parameter's mixing ratio, and `shift` also changes the noise level for the second DiT call (see below); the degradation start is fixed to the checkpoint training value (`0.7`, ddpm).
+> **`detail_strength`**: Mixing in latent space, `latent_out = w·DiT result + (1−w)·latent upscaler output`, then decoded once. `1.0` is the model's original 2-step output; lowering it preserves more of the latent upscaler result, smoother, closer to the input original; `0` completely skips the DiT result, at which point the seed no longer affects the result. This 2-step distilled checkpoint has no tunable denoise steps (fixed 2 DiT forward passes), redraw strength can be controlled by this parameter's mixing ratio, and `shift` also changes the noise level for the second DiT call (see below); the degradation start is fixed to the checkpoint training value (`0.7`, ddpm).
 >
-> **`shift`**: Only changes the noise level for the second DiT call and strategy rolling (first call always σ=1). Default `5.0` is the checkpoint's distilled training value; lowered to `3–4.5` results in a more conservative, less AI-like output, while raised above `5` increases redraw and texture. Deviating from 5.0 leaves the distilled time grid, is an empirical adjustment, and it's recommended to compare with the same seed for appropriate values.
+> **`shift`**: Only changes the noise level for the second DiT call and strategy rolling (first call always σ=1). Default `5.0` is the checkpoint's distilled training value; lowered to `3–4.5` results in a significantly more conservative, less AI-flavored output, while raised above `5` results in stronger redraw and more texture. Deviating from 5.0 leaves the distilled time grid, this is an empirical adjustment, it's recommended to compare with the same seed for appropriate values.
 >
-> **`attention`**: `auto` is full, precise attention, with computational cost growing quadratically with token count; `nabla` is the sparse attention from the checkpoint, significantly more efficient at 361-frame segments, is approximate attention, and the kernel is compiled on first run. Both VRAM grow approximately linearly with token count, the main difference being time cost and "precise vs approximate".
+> **`attention`**: `auto` is full, precise attention, computational cost grows quadratically with token count; `nabla` is sparse attention from the checkpoint, significantly more efficient computationally for 361-frame segments, this is approximate attention, the kernel will be compiled on first run. Both VRAM grow approximately linearly with token count, the main difference is in time consumption and "precise vs approximate".
 >
-> **Frames and Audio**: The entire video is first downsampled to 24 fps by `frame_rate`; after downsampling, if the frame count is not `1 + 8k`, the last frame is copied at the end (up to 7 frames), processed, and then cropped from the output, so the output frame count equals the downsampled frame count, without truncation or loss of frames.
+> **Frames and Audio**: The entire video is first downsampled to 24 fps by `frame_rate`; after downsample, if the frame count is not `1 + 8k`, the last frame is copied at the end (up to 7 frames), then trimmed after processing, so the output frame count equals the downsampled frame count, no truncation or dropped frames.
 >
-> **VRAM**: 16 GB VRAM can run; loading `2x` releases the main branch for 4x use only, with the latent upscaler's weights resident at about 1.5 GB. KVAE decoding runs directly at weight precision bf16, and processes by latent frame segments; decoding peak for 512x768 tiles is about 12 GB (including weights and VRAM cache).
+> **VRAM**: 16 GB VRAM can run; loading `2x` releases the main branch for 4x use only, the latent upscaler weight is about 1.5 GB resident. KVAE only moves the current half being used to the GPU during encoding/decoding, pixels are chunked by 16 frames on card, does not hold the entire video in VRAM; decoding runs directly at weight precision bf16, and segments by individual latent frames; decoding peak for 512x768 tiles is about 12 GB (including weights and VRAM cache).
 ## License
 
-MIT License, consistent with the original Kandinsky ImageSR 2.0 code and weights. The bundled VAE is from FLUX.1-schnell (Apache-2.0). The video part `kandinsky6_vsr/` is ported from the official Kandinsky 6.0 VSR's ComfyUI implementation (MIT / Apache-2.0), video weights are MIT; full declaration see `THIRD_PARTY_NOTICES.md`.
+MIT License, consistent with the original Kandinsky ImageSR 2.0 code and weights. The bundled VAE is from FLUX.1-schnell (Apache-2.0). The video part `kandinsky6_vsr/` is ported from the official Kandinsky 6.0 VSR's ComfyUI implementation (MIT / Apache-2.0), video weights are MIT; full statement see `THIRD_PARTY_NOTICES.md`.
