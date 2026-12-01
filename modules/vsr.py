@@ -465,13 +465,29 @@ class _SRRun:
         return outputs, anchors_out
 
 
-def comfy_images_to_tchw_uint8(images):
-    rgb = images[..., :3].detach().cpu().float()
-    return (rgb * 255.0).round().clamp(0, 255).to(torch.uint8).permute(0, 3, 1, 2).contiguous()
+def comfy_images_to_tchw_uint8(images, chunk_frames=16):
+    # Frame chunks keep the float temporaries window-sized instead of clip-sized;
+    # a whole-clip float copy of a long video is tens of GB of host RAM.
+    frames, height, width = images.shape[0], images.shape[1], images.shape[2]
+    out = torch.empty((frames, 3, height, width), dtype=torch.uint8)
+    for start in range(0, frames, chunk_frames):
+        rgb = images[start : start + chunk_frames, ..., :3].detach().cpu().float()
+        out[start : start + rgb.shape[0]] = (
+            (rgb * 255.0).round_().clamp_(0, 255).to(torch.uint8).permute(0, 3, 1, 2)
+        )
+    return out
 
 
-def sr_frames_to_comfy_images(frames):
-    return frames.detach().cpu().permute(1, 2, 3, 0).float().div(255.0).contiguous()
+def sr_frames_to_comfy_images(frames, chunk_frames=16):
+    # The float IMAGE is 4x the uint8 buffer; fill it chunk by chunk so no
+    # second whole-clip float copy exists beside it.
+    total, channels, height, width = frames.shape
+    out = torch.empty((total, height, width, channels), dtype=torch.float32)
+    frames = frames.detach().cpu()
+    for start in range(0, total, chunk_frames):
+        chunk = frames[start : start + chunk_frames].float().div_(255.0)
+        out[start : start + chunk.shape[0]] = chunk.permute(0, 2, 3, 1)
+    return out
 
 
 def upscale_video(
@@ -616,7 +632,8 @@ def upscale_video(
             del outputs
             frames_out = padding.crop(frames_out.clamp(0, 255).to(torch.uint8), tiling_scale)
             if output is None:
-                output = torch.zeros((frames_out.shape[0], frames, *frames_out.shape[2:]), dtype=torch.uint8)
+                # Every frame is written by exactly one window below; skip the zero-fill.
+                output = torch.empty((frames_out.shape[0], frames, *frames_out.shape[2:]), dtype=torch.uint8)
             # The head was pinned to the previous window's SR tail, so both copies
             # of the overlap are valid: crossfade from the previous result to this
             # window's and keep its new frames.
@@ -630,6 +647,7 @@ def upscale_video(
             del frames_out
 
         mm.throw_exception_if_processing_interrupted()
+        del video
         return sr_frames_to_comfy_images(output[:, :source_frames]), float(fps)
     finally:
         progress.close()
