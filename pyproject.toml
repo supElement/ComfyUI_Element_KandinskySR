@@ -1,7 +1,7 @@
 [project]
 name = "ComfyUI_Element_KandinskySR"
 description = "A Kandinsky super-resolution node set for ComfyUI, with separate nodes for images and videos, models downloaded separately, and no mutual dependency.Image Super-Resolution: One-step x2、x4, driven by Kandinsky ImageSR 2.0. A single 4.5 billion parameter Kandinsky 5 Transformer supports both magnification levels; its text tower and cross-attention mechanisms have been pre-baked into small per-timestep tables, so no prompt words or text encoder are required. Each 1024 px output tile is encoded by FLUX VAE and decoded after one-step correction.Video Super-Resolution: x2、x2.25、x4, driven by Kandinsky 6.0 VSR 2.0 (distilled 2-step π-Flow-DX). Any length of video will be aligned to 24 fps frames and then cut into overlapping windows for segment-by-segment processing: segments are linked with anchored latent, overlapping areas are cross-faded; spatial tiles are blended using Hanning windows. Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnification."
-version = "0.5.7"
+version = "0.5.9"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
 dependencies = [
