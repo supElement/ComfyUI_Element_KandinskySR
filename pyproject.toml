@@ -1,7 +1,7 @@
 [project]
 name = "ComfyUI_Element_KandinskySR"
-description = "Kandinsky ImageSR 2.0 one-step x2/x4 image super-resolution for ComfyUI, with automatic model download"
-version = "0.5.2"
+description = "Kandinsky ImageSR 2.0 and VSR 2.0 super-resolution for ComfyUI: one-step x2/x4 image, distilled 2-step x2/x2.25/x4 video, automatic model download"
+version = "0.5.5"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
 dependencies = [
