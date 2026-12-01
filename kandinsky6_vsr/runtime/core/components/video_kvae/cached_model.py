@@ -190,9 +190,13 @@ class CachedCausalVAE(CausalVAE):
 
         split_list[-1] += n_frames
 
-        # Encode each segment.
+        # Encode each segment. A chunk is moved to the encoder's device only when
+        # it is encoded, so a caller may hand in the whole clip on the host.
+        device = next(self.encoder.parameters()).device
         latent = []
         for chunk in torch.split(x, split_list, dim=2):
+            if chunk.device != device:
+                chunk = chunk.to(device)
             l = self.encoder(chunk, cache)
             sample = self.regularizer.get_sample(l)
             latent.append(sample)
