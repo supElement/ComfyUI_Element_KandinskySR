@@ -221,7 +221,9 @@ class Kandinsky6SR(nn.Module):
         transformer_options = dict(transformer_options or {})
         compute_dtype = x.dtype
         _, _, t_len, height, width = x.shape
-        time_embed = _time_embeddings_fp32(self.time_embeddings, timestep) + self.pooled_bias.float()
+        # A bare parameter of the root module is not tracked by ComfyUI's partial
+        # offload, so it follows the input device like TimeEmbeddings.freqs does.
+        time_embed = _time_embeddings_fp32(self.time_embeddings, timestep) + self.pooled_bias.float().to(x.device)
 
         visual_embed = self.visual_embeddings(x)
         visual_shape = visual_embed.shape[:-1]
