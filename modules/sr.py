@@ -34,7 +34,7 @@ FP32_KEYS = ("modulation.", "time_embed_table", "visual_modulation_table", "xatt
 ACTIVATION_BYTES_PER_TILE = 768 * 1024 * 1024
 
 
-def _attention_fn(mode):
+def attention_fn(mode):
     if mode == "sdpa":
         return comfy_attention.attention_pytorch
     if mode == "sage":
@@ -63,7 +63,7 @@ def load_kandinsky_sr(model_dir, precision="bf16", attention="auto", torch_compi
         state_dict[key] = value.to(torch.float32 if keep_fp32 else dtype)
 
     with torch.device("meta"):
-        transformer = KandinskySRTransformer(config, attention=_attention_fn(attention), dtype=dtype)
+        transformer = KandinskySRTransformer(config, attention=attention_fn(attention), dtype=dtype)
     transformer.load_state_dict(state_dict, strict=True, assign=True)
     transformer = transformer.to(offload).eval().requires_grad_(False)
     del state_dict

@@ -10,7 +10,17 @@ folder_paths.add_model_folder_path(
     is_default=True,
 )
 
-from .nodes import ElementKandinskySRModelLoader, ElementKandinskySRUpscale
+from .kandinsky6_vsr.register import register
+
+
+register()
+
+from .nodes import (
+    ElementKandinskySRModelLoader,
+    ElementKandinskySRUpscale,
+    ElementKandinskyVSRModelLoader,
+    ElementKandinskyVSRUpscale,
+)
 
 
 class ElementKandinskySRExtension(ComfyExtension):
@@ -18,6 +28,8 @@ class ElementKandinskySRExtension(ComfyExtension):
         return [
             ElementKandinskySRModelLoader,
             ElementKandinskySRUpscale,
+            ElementKandinskyVSRModelLoader,
+            ElementKandinskyVSRUpscale,
         ]
 
 
