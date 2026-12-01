@@ -13,18 +13,12 @@
 
 **视频超分**：x2 / x2.25 / x4，由 [Kandinsky 6.0 VSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers)（蒸馏 2 步 π-Flow-DX）驱动。任意长度的视频都会按 24 fps 对齐帧，再切成相互重叠的窗口逐段处理：段与段之间用锚定 latent 衔接，重叠区做交叉淡化；空间图块用汉宁窗融合。处理不截断视频，输出帧数等于抽帧后的帧数。
 
-两者都是扩散式生成重建，并非逐像素插值放大：模型在放大时会重新生成高频细节，所以画面通常更自然，但在个别情况下会改动原片内容（例如细小物体或文字的形状）。如果希望结果更贴近原片，可以降低图像节点的 `creativity` 或视频节点的 `lq_noise_multiplier`，并先用一小段素材试跑。
+两者都是扩散式生成重建，并非逐像素插值放大：模型在放大时会重新生成高频细节，所以画面通常更自然，但在个别情况下会改动原片内容（例如细小物体或文字的形状）。如果希望结果更贴近原片，可以降低图像节点的 `creativity` 或视频节点的 `detail_strength`，并先用一小段素材试跑。
 
 [![Kandinsky Lab](https://img.shields.io/badge/Kandinsky%20Lab-GitHub-blue?style=for-the-badge&logo=github&logoColor=white)](https://github.com/kandinskylab/kandinsky-image-sr)
 [![Weights](https://img.shields.io/badge/ImageSR%202.0-HuggingFace-yellow?style=for-the-badge&logo=huggingface&logoColor=white)](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0)
 
----
-
 <img width="1729" height="966" alt="image" src="https://github.com/user-attachments/assets/d541099c-a030-4967-834e-18dd90f90162" />
-
-<img width="2196" height="680" alt="image" src="https://github.com/user-attachments/assets/ef4a1acb-5c75-438f-9b29-4313174d422e" />
-
----
 
 > [!IMPORTANT]  
 > 虽然官方提供了 [Kandinsky ComfyUI 节点](https://github.com/kandinskylab/kandinsky-image-sr/tree/main/comfyui)，但它需要安装 `diffusers` 库，这经常会导致严重的依赖冲突，并破坏你 ComfyUI 环境中的其他节点。本仓库是独立的替代方案。
@@ -141,17 +135,17 @@ pip install -r requirements.txt
 | `attention`（加载器选项） | 默认 `auto`；可选 `sdpa`、`sage`、`nabla` | `auto` 遵循 ComfyUI 的注意力设置；其余为强制指定。`sage` 需安装 SageAttention。详见下方。 |
 | `upscale_factor`（放大倍数） | 默认 `2.25`；可选 `2`、`2.25`、`4` | 2.25x 先在像素空间双线性放大 1.125 倍，再走 2x 图块流程。 |
 | `seed`（随机种子） | 默认 `42` | 起始退化噪声的种子；同一 seed 结果可复现，换 seed 变化。 |
-| `lq_noise_multiplier`（起始噪声倍率） | 默认 `1.0`（训练值）；范围 `0–1.4` | 缩放检查点自带的 `lq_noise_scale`（本捆绑包为 `0.7`，ddpm）。详见下方。 |
-| `shift`（时间偏移） | 默认 `5.0`；建议 `3–6` | π-Flow 时间重参数化 `σ = shift·t/(1+(shift−1)·t)`；默认与捆绑包 `scheduler_config.json` 一致，填其他值即覆盖。详见下方。 |
+| `detail_strength`（重绘强度） | 默认 `1.0`；范围 `0–1.0` | DiT 结果与 latent 放大器输出的混合比例：`1.0` 为完整的 2 步重绘，越低越保留放大后的 latent（更平滑、更贴近原片），`0` 只输出 latent 放大器结果。详见下方。 |
+| `shift`（时间偏移） | 默认 `5.0`（蒸馏训练值）；范围 `0.1–20` | π-Flow 时间重参数化 `σ = shift·t/(1+(shift−1)·t)`：数值越低，第二次 DiT 调用的噪声越低，结果越保守、越贴近原片（AI 味更少）；数值越高，重绘与纹理越多。详见下方。 |
 | `overlap`（重叠度） | 默认 `0.2` | 与参考一致；值越大接缝越平滑，但速度越慢。 |
 | `tiles_batch_size`（图块批次大小） | 默认 `1` | 一起去噪的图块拼成一个批次；每多一个图块约多 3 GB 显存（361 帧、2x/2.25x 量级）。 |
 | `frame_rate`（帧率） | 默认 `24` | 高于 24 fps 按固定步长抽帧到 24 fps；低于 24 fps 保留原速率（略偏离训练分布）。输出帧率由节点的 `frame_rate` 输出给出。 |
 | `segment_frames`（分段帧数） | 默认 `361`（`1 + 8×45`，24 fps 下 15 秒）；取值 `1、9、…、361`（步进 8） | 超过该长度的视频切成多个窗口逐段处理，不截断。详见下方。 |
 | `context_frames`（段间重叠帧数） | 默认 `32`（24 fps 下 1.3 秒）；取值 `0、8、16、32`（步进 8）；实际重叠向上取整到 `1 + 4k`（默认 33 帧） | 重叠区的一半锚定到上一窗口的 SR latent，整个重叠区交叉淡化；`0` 表示不锚定、段间硬切。详见下方。 |
 
-> **`lq_noise_multiplier`**：起点 = √(1−s²)·latent + s·噪声，`s = 0.7 × 倍率`。`1.0` 为训练值（信号 0.71、噪声 0.70）；`0.5` 时 s = 0.35（信号 0.94、噪声 0.35，噪声能量 1/4），更贴近放大后的 latent、纹理更少更平滑，但偏离训练分布；`0` 为无噪声起点，seed 不再起作用；节点上限 `1.4`（s = 0.98）。
+> **`detail_strength`**：在 latent 空间混合，`latent_out = w·DiT结果 + (1−w)·latent放大器输出`，之后只解码一次。`1.0` 为模型原来的 2 步输出；降低会更多保留 latent 放大器的结果，画面更平滑、更贴近输入原片；`0` 完全跳过 DiT 结果，此时 seed 不再起作用。这个 2 步蒸馏检查点没有可调的 denoise 步数（固定 2 次 DiT 前向），重绘强度可用本参数的混合比例控制，`shift` 也会改变第二次 DiT 调用的噪声水平（见下方）；退化起点固定为检查点训练值（`0.7`，ddpm）。
 >
-> **`shift`**：决定第二次 DiT 调用的噪声水平与策略网格的铺开方式；蒸馏策略按 5.0 训练，偏离会离开其时间网格，建议只在 3–6 内小幅试验并同 seed 对比。
+> **`shift`**：只改变第二次 DiT 调用与策略滚动的噪声水平（第一次调用始终 σ=1）。默认 `5.0` 是检查点的蒸馏训练值；降到 `3–4.5` 会明显更保守、AI 味更少，升到 `5` 以上则重绘更强、纹理更多。偏离 5.0 会离开蒸馏时的时间网格，属于经验性调节，建议同 seed 对比取合适的值。
 >
 > **`attention`**：`auto` 为全量、精确注意力，计算量随 token 数按平方增长；`nabla` 为检查点自带的稀疏注意力，在 361 帧级长片段明显更省计算，属于近似注意力，首次运行会编译内核。两者的显存都随 token 数近似线性增长，差别主要在耗时与「精确 vs 近似」。
 >
