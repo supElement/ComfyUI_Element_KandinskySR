@@ -284,6 +284,8 @@ class _SRRun:
     three models keep their own plain handles and only the stage that runs holds
     the device: the KVAE encodes, the upscaler prepares every tile, the DiT
     samples every tile, and the KVAE decodes, each one loaded and released alone.
+    The KVAE's halves are moved separately, so the idle decoder (~2.8 GiB bf16)
+    stays on the host while the encoder (~0.5 GiB) runs and vice versa.
     """
 
     def __init__(self, sr_model, sr_vae, upscaler, dit_memory, progress):
@@ -293,12 +295,14 @@ class _SRRun:
         self.window = ""
 
     @contextlib.contextmanager
-    def _on_device(self, module):
-        module.to(self.device)
+    def _on_device(self, *modules):
+        for module in modules:
+            module.to(self.device)
         try:
-            yield module
+            yield
         finally:
-            module.to("cpu")
+            for module in modules:
+                module.to("cpu")
             mm.soft_empty_cache()
 
     def _unload_dit(self):
@@ -320,10 +324,14 @@ class _SRRun:
 
     def encode_video(self, video):
         self.progress.stage(f"Kandinsky VSR {self.window} encode")
-        with self._on_device(self.sr_vae.module) as vae:
-            # Normalize and cast on the host: a full-clip fp32 copy would not fit beside the VAE.
-            pixels = cast_to_module_dtype(vae, vae.normalize_data(video.permute(1, 0, 2, 3).unsqueeze(0).float()))
-            latent = vae.encode(pixels.to(self.device), progress=lambda: self.progress.add(_ENCODE_UNIT))[0]
+        vae = self.sr_vae.module
+        with self._on_device(vae.encoder):
+            # Normalize and cast on the host: a full-clip fp32 copy would not fit
+            # beside the VAE, and encode moves one chunk at a time on its own.
+            pixels = cast_to_module_dtype(
+                vae.encoder, vae.normalize_data(video.permute(1, 0, 2, 3).unsqueeze(0).float())
+            )
+            latent = vae.encode(pixels, progress=lambda: self.progress.add(_ENCODE_UNIT))[0]
             self._log_stage("encode")
             return latent.squeeze(0).permute(1, 0, 2, 3).float().cpu()
 
@@ -448,7 +456,7 @@ class _SRRun:
 
         outputs = []
         self.progress.stage(f"Kandinsky VSR {self.window} KVAE decode")
-        with self._on_device(self.sr_vae.module):
+        with self._on_device(self.sr_vae.module.decoder):
             self._log_stage("pre-decode")
             for latent, batch in latents:
                 mm.throw_exception_if_processing_interrupted()
