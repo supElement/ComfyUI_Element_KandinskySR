@@ -21,8 +21,9 @@ from .transformer import KandinskySRTransformer
 
 PRECISIONS = {"bf16": torch.bfloat16, "fp32": torch.float32}
 ATTENTION_MODES = ("auto", "sdpa", "sage")
-# Calibrated one-step timesteps for creativity 0..8 (level 4 = upstream default: x2 0.15, x4 0.244).
+# Calibrated one-step timesteps for creativity 0..8 (level 4 = upstream default: x1 0.05, x2 0.15, x4 0.244).
 CREATIVITY_TIMESTEPS = {
+    1: (0.005, 0.015, 0.025, 0.035, 0.05, 0.07, 0.086, 0.10, 0.118),
     2: (0.07, 0.086, 0.118, 0.134, 0.15, 0.18, 0.21, 0.27, 0.30),
     4: (0.17, 0.1885, 0.207, 0.2255, 0.244, 0.278, 0.312, 0.346, 0.38),
 }
@@ -232,13 +233,10 @@ def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batc
         timings = [time.perf_counter()]
         latents = []
         for chunk in chunks:
-            tiles = torch.cat([
-                F.interpolate(
-                    image[:, :, tops[r] : tops[r] + lq_tile, lefts[c] : lefts[c] + lq_tile],
-                    size=(TILE, TILE), mode="bicubic", align_corners=False,
-                )
-                for r, c in chunk
-            ]).clamp_(0, 1)
+            crops = [image[:, :, tops[r] : tops[r] + lq_tile, lefts[c] : lefts[c] + lq_tile] for r, c in chunk]
+            if factor != 1:
+                crops = [F.interpolate(crop, size=(TILE, TILE), mode="bicubic", align_corners=False) for crop in crops]
+            tiles = torch.cat(crops).clamp_(0, 1)
             latents.append(vae.encode(tiles.movedim(1, -1)).to(device=device, dtype=torch.float32) * VAE_SCALING)
             comfy.model_management.throw_exception_if_processing_interrupted()
 
