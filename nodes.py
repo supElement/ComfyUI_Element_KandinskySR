@@ -67,12 +67,12 @@ class ElementKandinskySRUpscale(io.ComfyNode):
             node_id="ElementKandinskySRUpscale",
             display_name="Element_KandinskySR Upscale",
             category="Element_KandinskySR",
-            description="One-step diffusion super-resolution, x2 or x4. The image is processed in 1024 px output tiles blended with Hanning windows, so any size works. Batches are upscaled image by image.",
-            search_aliases=["kandinsky", "super resolution", "image upscale", "sr", "x4", "x2"],
+            description="One-step diffusion super-resolution, x1, x2 or x4. x1 refines the image at its original resolution. The image is processed in 1024 px output tiles blended with Hanning windows, so any size works. Batches are upscaled image by image.",
+            search_aliases=["kandinsky", "super resolution", "image upscale", "sr", "x4", "x2", "x1"],
             inputs=[
                 KandinskySRModelIO.Input("model"),
                 io.Image.Input("images"),
-                io.Combo.Input("upscale_factor", options=["4", "2"], default="4"),
+                io.Combo.Input("upscale_factor", options=["4", "2", "1"], default="4"),
                 io.Int.Input(
                     "creativity",
                     default=4,

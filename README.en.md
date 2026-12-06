@@ -9,7 +9,7 @@
 
 A Kandinsky super-resolution node set for ComfyUI, with separate nodes for images and videos, models downloaded separately, and mutually independent.
 
-**Image Super-Resolution**: One-step x2 / x4, driven by [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0). A single 4.5 billion parameter Kandinsky 5 Transformer supports both magnification levels; its text tower and cross-attention mechanisms have been pre-baked into small per-timestep tables, so **no prompt words or text encoder are required**. Each 1024 px output image block is encoded by FLUX VAE and decoded after one-step correction.
+**Image Super-Resolution**: One-step x1 / x2 / x4, driven by [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0). A single 4.5 billion parameter Kandinsky 5 Transformer supports all three factors (x1 refines at the original resolution); its text tower and cross-attention mechanisms have been pre-baked into small per-timestep tables, so **no prompt words or text encoder are required**. Each 1024 px output image block is encoded by FLUX VAE and decoded after one-step correction.
 
 **Video Super-Resolution**: x2 / x2.25 / x4, driven by [Kandinsky 6.0 VSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) (distilled 2-step π-Flow-DX). Any length of video will be aligned to 24 fps frames, then cut into overlapping windows for segment-by-segment processing: segments are linked with anchored latent, overlapping areas are cross-faded; spatial image blocks are fused using Hanning windows. Processing does not truncate the video, and the output frame count equals the frame count after decimation.
 
@@ -36,7 +36,7 @@ Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnif
 
 ## Features
 
-- **x2 and x4 Magnification** - Supports arbitrary size `IMAGE` input; batched images will be upscaled one by one
+- **x1, x2 and x4** - Supports arbitrary size `IMAGE` input; x1 redraws detail at the original resolution; batched images are processed one by one
 - **Seamless Tiling** - Mixes 1024px output image blocks using boundary-aware Hanning windows, completely consistent with reference pipeline
 - **Creativity Control** - Supports nine calibration strengths preset for each magnification level
 - **Optional torch.compile** - After a brief first compilation, Transformer speed improves by about 30%
@@ -48,7 +48,7 @@ Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnif
 | Node | Description |
 |------|-------------|
 | **Element_KandinskySR Model Loader** | Download (if needed) and load Transformer and FLUX VAE |
-| **Element_KandinskySR Upscale** | Upscale images x2 or x4 |
+| **Element_KandinskySR Upscale** | Upscale images x2 or x4, or refine at the original resolution with x1 |
 | **Element_KandinskySR Video Model Loader** | Download (if needed) and load video SR DiT, 3D KVAE, and latent space amplifier |
 | **Element_KandinskySR Video Upscale** | Upscale video frames x2, x2.25, or x4 |
 
@@ -119,7 +119,7 @@ The **Element_KandinskySR Video Model Loader** downloads the full Diffusers bund
 
 | Parameter | Default / Values | Description |
 |---|---|---|
-| `upscale_factor` (Magnification Factor) | Default `4`; optional `4`, `2` | The model was trained on both. |
+| `upscale_factor` (Magnification Factor) | Default `4`; optional `4`, `2`, `1` | The model was trained on all three. `1` keeps the original resolution and only redraws detail; calibration differs per factor, and the default `creativity` level 4 maps to timestep x1 `0.05`, x2 `0.15`, x4 `0.244`. |
 | `creativity` (Creativity) | Default `4`; range `0–8` | Calibration step strength. Lower values are closer to the input original; higher values create more texture. |
 | `overlap` (Overlap) | Default `0.25`; range `0–0.75` | Tile overlap. The larger the value, the smoother the seams, but slower the speed. |
 | `tile_batch_size` (Tile Batch Size) | Default `1` | Number of tiles processed together. The model is constrained by computation, and larger batches only increase VRAM (about 2.5 GB more per tile). |

@@ -9,7 +9,7 @@
 
 适用于 ComfyUI 的 Kandinsky 超分节点集，图像与视频各一套独立节点，模型分开下载，互不依赖。
 
-**图像超分**：一步式 x2 / x4，由 [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) 驱动。单一 45 亿参数的 Kandinsky 5 Transformer 同时支持两种放大倍数；其文本塔（text tower）和交叉注意力机制已被预烘焙（pre-baked）进小型的时间步（per-timestep）表格中，因此**无需提示词，也无需文本编码器**。每个 1024 px 的输出图块通过 FLUX VAE 进行编码，一步修正后解码。
+**图像超分**：一步式 x1 / x2 / x4，由 [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) 驱动。单一 45 亿参数的 Kandinsky 5 Transformer 同时支持这三种倍率（x1 为原分辨率精修）；其文本塔（text tower）和交叉注意力机制已被预烘焙（pre-baked）进小型的时间步（per-timestep）表格中，因此**无需提示词，也无需文本编码器**。每个 1024 px 的输出图块通过 FLUX VAE 进行编码，一步修正后解码。
 
 **视频超分**：x2 / x2.25 / x4，由 [Kandinsky 6.0 VSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers)（蒸馏 2 步 π-Flow-DX）驱动。任意长度的视频都会按 24 fps 对齐帧，再切成相互重叠的窗口逐段处理：段与段之间用锚定 latent 衔接，重叠区做交叉淡化；空间图块用汉宁窗融合。处理不截断视频，输出帧数等于抽帧后的帧数。
 
@@ -36,7 +36,7 @@
 
 ## 功能特性
 
-- **x2 和 x4 放大** - 支持任意尺寸的 `IMAGE` 输入；批次图像将逐张进行放大
+- **x1、x2 和 x4** - 支持任意尺寸的 `IMAGE` 输入；x1 在原分辨率下重绘细节，批次图像将逐张处理
 - **无缝平铺** - 使用边界感知的汉宁窗（Hanning windows）混合 1024px 输出图块，与参考管线完全一致
 - **创造力控制** - 支持模型为每种放大倍数预设的九种校准强度
 - **可选的 torch.compile** - 经过短暂的首次编译后，Transformer 速度提升约 30%
@@ -48,7 +48,7 @@
 | 节点 | 描述 |
 |------|-------------|
 | **Element_KandinskySR Model Loader** | 下载（如有需要）并加载 Transformer 和 FLUX VAE |
-| **Element_KandinskySR Upscale** | 将图像放大 x2 或 x4 |
+| **Element_KandinskySR Upscale** | 将图像放大 x2 或 x4，或以 x1 原分辨率精修 |
 | **Element_KandinskySR Video Model Loader** | 下载（如有需要）并加载视频 SR DiT、3D KVAE 和潜空间放大器 |
 | **Element_KandinskySR Video Upscale** | 将视频帧放大 x2、x2.25 或 x4 |
 
@@ -122,7 +122,7 @@ pip install -r requirements.txt
 
 | 参数 | 默认值 / 取值 | 说明 |
 |---|---|---|
-| `upscale_factor`（放大倍数） | 默认 `4`；可选 `4`、`2` | 模型对两者均进行了训练。 |
+| `upscale_factor`（放大倍数） | 默认 `4`；可选 `4`、`2`、`1` | 模型对三者均进行了训练。`1` 保持原分辨率，只重绘细节；每种倍率的校准强度不同，`creativity` 默认档 4 对应 timestep：x1 `0.05`、x2 `0.15`、x4 `0.244`。 |
 | `creativity`（创造力） | 默认 `4`；范围 `0–8` | 校准后的一步强度。较低的值更接近输入原图；较高的值会创造更多纹理。 |
 | `overlap`（重叠度） | 默认 `0.25`；范围 `0–0.75` | 图块重叠度。值越大，接缝越平滑，但速度越慢。 |
 | `tile_batch_size`（图块批次大小） | 默认 `1` | 一起处理的图块数量。模型受计算限制，更大的批次只会增加显存（每多一个图块约多 2.5 GB）。 |
