@@ -67,7 +67,7 @@ class ElementKandinskySRUpscale(io.ComfyNode):
             node_id="ElementKandinskySRUpscale",
             display_name="Element_KandinskySR Upscale",
             category="Element_KandinskySR",
-            description="One-step diffusion super-resolution, x1, x2 or x4. x1 refines the image at its original resolution. The image is processed in 1024 px output tiles blended with Hanning windows, so any size works. Batches are upscaled image by image.",
+            description="One-step diffusion super-resolution, x1, x2 or x4. x1 refines the image at its original resolution. The image is processed in tile_size px output tiles blended with Hanning windows, so any size works. Batches are upscaled image by image.",
             search_aliases=["kandinsky", "super resolution", "image upscale", "sr", "x4", "x2", "x1"],
             inputs=[
                 KandinskySRModelIO.Input("model"),
@@ -96,13 +96,21 @@ class ElementKandinskySRUpscale(io.ComfyNode):
                     max=32,
                     tooltip="Tiles encoded, denoised and decoded together. The model is compute-bound, so 1 is as fast as larger batches; each extra tile adds about 2.5 GB of VRAM.",
                 ),
+                io.Int.Input(
+                    "tile_size",
+                    default=1024,
+                    min=256,
+                    max=2048,
+                    step=64,
+                    tooltip="Output tile side in pixels (multiple of 16; UI steps by 64). 1024 is the model's training size. Larger tiles use much more VRAM (attention cost grows with tile^4) and score slightly higher; smaller tiles save VRAM but drift from the training size.",
+                ),
             ],
             outputs=[io.Image.Output("images")],
         )
 
     @classmethod
-    def execute(cls, model, images, upscale_factor, creativity, overlap, tile_batch_size):
-        return io.NodeOutput(upscale_images(model, images, int(upscale_factor), creativity, overlap, tile_batch_size))
+    def execute(cls, model, images, upscale_factor, creativity, overlap, tile_batch_size, tile_size=1024):
+        return io.NodeOutput(upscale_images(model, images, int(upscale_factor), creativity, overlap, tile_batch_size, tile_size))
 
 
 class ElementKandinskyVSRModelLoader(io.ComfyNode):

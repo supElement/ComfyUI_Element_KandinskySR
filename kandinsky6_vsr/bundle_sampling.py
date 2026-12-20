@@ -10,7 +10,12 @@ diffusion model, so every SR run samples the way that checkpoint was trained.
 
 from pathlib import Path
 
-from .runtime.pipeline.diffusers_bundle import COMPONENT_CONFIG, training_config_from_transformer
+from .runtime.pipeline.diffusers_bundle import (
+    COMPONENT_CONFIG,
+    TRANSFORMER,
+    resolve_component_config_dir,
+    training_config_from_transformer,
+)
 
 _SETTINGS_ATTRIBUTE = "k6_sr_sampling"
 _START_NOISE_PARAMS = ("lq_noise_scale", "lq_noise_type", "scheduler_scale")
@@ -33,10 +38,8 @@ def read_bundle_sampling(transformer_dir):
     """
     transformer_dir = Path(transformer_dir)
     if not (transformer_dir / COMPONENT_CONFIG).is_file():
-        raise FileNotFoundError(
-            f"{transformer_dir / COMPONENT_CONFIG} is missing: keep the SR DiT inside its Diffusers bundle "
-            "(transformer/config.json and scheduler/scheduler_config.json beside the weights)."
-        )
+        # A weights-only model folder uses the configs shipped with the extension.
+        transformer_dir = resolve_component_config_dir(transformer_dir, TRANSFORMER)
     trainer = training_config_from_transformer(transformer_dir).trainer
     settings = {name: trainer.params[name] for name in _START_NOISE_PARAMS}
     if "piflow" in trainer:

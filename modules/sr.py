@@ -29,7 +29,7 @@ CREATIVITY_TIMESTEPS = {
 }
 TRANSFORMER_CONFIG = Path(__file__).with_name("transformer_config.json")
 VAE_SCALING = 0.3611  # upstream scales by scaling_factor only (no shift)
-TILE = 1024  # baked output tile; 128x128 latents
+TILE = 1024  # default output tile (the model's training size); 128x128 latents
 FP32_KEYS = ("modulation.", "time_embed_table", "visual_modulation_table", "xattn_bias_table")
 # Activation memory per tile in a batch (4096 tokens, 2560 dim), measured with headroom.
 ACTIVATION_BYTES_PER_TILE = 768 * 1024 * 1024
@@ -197,10 +197,15 @@ def _sync_time(device):
     return time.perf_counter()
 
 
-def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batch_size):
+def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batch_size, tile_size=TILE):
     factor = int(upscale_factor)
+    tile_size = int(tile_size)
+    # The VAE downsamples by 8 and the transformer patchifies 2x2 latents, so the
+    # output tile must be a multiple of 16 (this also makes it divisible by 1/2/4).
+    if tile_size <= 0 or tile_size % 16 or tile_size % factor:
+        raise ValueError(f"tile_size must be a positive multiple of 16 and divisible by the upscale factor, got {tile_size}")
     timestep = CREATIVITY_TIMESTEPS[factor][creativity]
-    lq_tile = TILE // factor
+    lq_tile = tile_size // factor
     stride = max(1, int(lq_tile * (1.0 - overlap)))
 
     batch, in_h, in_w = images.shape[:3]
@@ -235,14 +240,15 @@ def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batc
         for chunk in chunks:
             crops = [image[:, :, tops[r] : tops[r] + lq_tile, lefts[c] : lefts[c] + lq_tile] for r, c in chunk]
             if factor != 1:
-                crops = [F.interpolate(crop, size=(TILE, TILE), mode="bicubic", align_corners=False) for crop in crops]
+                crops = [F.interpolate(crop, size=(tile_size, tile_size), mode="bicubic", align_corners=False) for crop in crops]
             tiles = torch.cat(crops).clamp_(0, 1)
             latents.append(vae.encode(tiles.movedim(1, -1)).to(device=device, dtype=torch.float32) * VAE_SCALING)
             comfy.model_management.throw_exception_if_processing_interrupted()
 
-        comfy.model_management.load_models_gpu(
-            [patcher], memory_required=ACTIVATION_BYTES_PER_TILE * tile_batch_size
-        )
+        # Attention memory grows quadratically with the token count, which is
+        # proportional to tile_size squared; scale the 1024 px estimate accordingly.
+        memory_required = int(ACTIVATION_BYTES_PER_TILE * (tile_size / TILE) ** 4 * tile_batch_size)
+        comfy.model_management.load_models_gpu([patcher], memory_required=memory_required)
         timings.append(_sync_time(device))
         for i, lq in enumerate(latents):
             with torch.inference_mode(), _autocast(device, model.dtype):
@@ -258,16 +264,16 @@ def upscale_images(model, images, upscale_factor, creativity, overlap, tile_batc
                 edges = (r == 0, r == len(tops) - 1, c == 0, c == len(lefts) - 1)
                 win = windows.get(edges)
                 if win is None:
-                    win = windows[edges] = _window(TILE, *edges, device=device)[None, None]
+                    win = windows[edges] = _window(tile_size, *edges, device=device)[None, None]
                 y, x = tops[r] * factor, lefts[c] * factor
-                acc[:, :, y : y + TILE, x : x + TILE] += decoded[i : i + 1] * win
-                weight[:, :, y : y + TILE, x : x + TILE] += win
+                acc[:, :, y : y + tile_size, x : x + tile_size] += decoded[i : i + 1] * win
+                weight[:, :, y : y + tile_size, x : x + tile_size] += win
             comfy.model_management.throw_exception_if_processing_interrupted()
 
         timings.append(_sync_time(device))
         logging.info(
-            "Kandinsky SR x%d %dx%d, %d tiles: encode %.2fs, transformer %.2fs, decode %.2fs",
-            factor, in_w, in_h, len(cells), *(b - a for a, b in zip(timings, timings[1:])),
+            "Kandinsky SR x%d %dx%d, tile %d, %d tiles: encode %.2fs, transformer %.2fs, decode %.2fs",
+            factor, in_w, in_h, tile_size, len(cells), *(b - a for a, b in zip(timings, timings[1:])),
         )
         result = (acc / weight.clamp_min(1e-6))[:, :, : in_h * factor, : in_w * factor]
         out[index].copy_(result[0].movedim(0, -1).clamp_(0, 1))

@@ -41,6 +41,7 @@ from ..kandinsky6_vsr.runtime.pipeline.diffusers_bundle import (
     kvae_architecture,
     lu_bank_conf_from_component,
     read_component_config,
+    resolve_component_config_dir,
 )
 from ..kandinsky6_vsr.runtime.pipeline.source_padding import SourcePadding, source_padding
 from ..kandinsky6_vsr.runtime.pipeline.tile_grid import compute_tile_grid_even
@@ -146,10 +147,11 @@ def load_kandinsky_vsr(download_if_missing, latent_upscaler_scale="2x", attentio
 
 def _load_kvae(bundle):
     vae_dir = bundle / "vae"
-    component = read_component_config(vae_dir)
+    config_dir = resolve_component_config_dir(vae_dir, "vae")
+    component = read_component_config(config_dir)
     if (component.get("spatial_factor"), component.get("temporal_factor")) != (SPATIAL_FACTOR, TEMPORAL_FACTOR):
         raise ValueError("KVAE component must use the released spatial/temporal factors (16, 4).")
-    architecture = kvae_architecture(vae_dir)
+    architecture = kvae_architecture(config_dir)
     if any(params.get("z_channels") != int(DIT_CONFIG["in_visual_dim"]) for params in (architecture.encoder_params, architecture.decoder_params)):
         raise ValueError("KVAE component must use the released 64 latent channels.")
     config = OmegaConf.create(
@@ -168,7 +170,8 @@ def _load_kvae(bundle):
 
 def _load_latent_upscaler(bundle, target_scale):
     lu_dir = bundle / "latent_upscaler"
-    bank = lu_bank_conf_from_component(lu_dir)
+    config_dir = resolve_component_config_dir(lu_dir, "latent_upscaler")
+    bank = lu_bank_conf_from_component(config_dir, weights_dir=lu_dir)
     entries = [entry for entry in bank.latent_upscaler.models if str(entry.get("target_scale")) == target_scale]
     if len(entries) != 1:
         raise FileNotFoundError(f"Expected one latent-upscaler entry with target_scale={target_scale!r}, found {len(entries)}.")

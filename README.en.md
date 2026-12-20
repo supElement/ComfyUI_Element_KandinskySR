@@ -9,7 +9,7 @@
 
 A Kandinsky super-resolution node set for ComfyUI, with separate nodes for images and videos, models downloaded separately, and mutually independent.
 
-**Image Super-Resolution**: One-step x1 / x2 / x4, driven by [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0). A single 4.5 billion parameter Kandinsky 5 Transformer supports all three factors (x1 refines at the original resolution); its text tower and cross-attention mechanisms have been pre-baked into small per-timestep tables, so **no prompt words or text encoder are required**. Each 1024 px output image block is encoded by FLUX VAE and decoded after one-step correction.
+**Image Super-Resolution**: One-step x1 / x2 / x4, driven by [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0). A single 4.5 billion parameter Kandinsky 5 Transformer supports all three factors (x1 refines at the original resolution); its text tower and cross-attention mechanisms have been pre-baked into small per-timestep tables, so **no prompt words or text encoder are required**. Each output tile (1024 px by default, adjustable via `tile_size`) is encoded by FLUX VAE and decoded after one-step correction.
 
 **Video Super-Resolution**: x2 / x2.25 / x4, driven by [Kandinsky 6.0 VSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) (distilled 2-step π-Flow-DX). Any length of video will be aligned to 24 fps frames, then cut into overlapping windows for segment-by-segment processing: segments are linked with anchored latent, overlapping areas are cross-faded; spatial image blocks are fused using Hanning windows. Processing does not truncate the video, and the output frame count equals the frame count after decimation.
 
@@ -29,7 +29,7 @@ Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnif
 > Although the official [Kandinsky ComfyUI node](https://github.com/kandinskylab/kandinsky-image-sr/tree/main/comfyui) is provided, it requires installing `diffusers` library, which often causes severe dependency conflicts and breaks other nodes in your ComfyUI environment. This repository is an independent alternative.
 > 
 > * **🚫 No Strong Dependencies**: Completely rewritten based on ComfyUI's native `torch` and attention stack. **No need to install `diffusers`.**
-> * **⚡ Performance Optimization**: Deeply integrated with ComfyUI memory manager, safer GPU memory control; built-in 1024px seamless tiling, supports optional `torch.compile` acceleration.
+> * **⚡ Performance Optimization**: Deeply integrated with ComfyUI memory manager, safer GPU memory control; built-in seamless tiling with adjustable tile size (default 1024px), supports optional `torch.compile` acceleration.
 > * **🛠️ Better Experience**: Automatically downloads models on first run, supports easy installation via ComfyUI Manager.
 
 ---
@@ -37,7 +37,7 @@ Both are diffusion-based reconstruction, not pixel-by-pixel interpolation magnif
 ## Features
 
 - **x1, x2 and x4** - Supports arbitrary size `IMAGE` input; x1 redraws detail at the original resolution; batched images are processed one by one
-- **Seamless Tiling** - Mixes 1024px output image blocks using boundary-aware Hanning windows, completely consistent with reference pipeline
+- **Seamless Tiling** - Mixes output image blocks (1024px by default, adjustable via `tile_size`) using boundary-aware Hanning windows
 - **Creativity Control** - Supports nine calibration strengths preset for each magnification level
 - **Optional torch.compile** - After a brief first compilation, Transformer speed improves by about 30%
 - **Video Super-Resolution** - Separate node, x2 / x2.25 / x4; aligns frames to 24 fps (high frame rate decimation, low frame rate preservation), processes by `segment_frames` windows (default 361 frames / 15 seconds per segment) with inter-segment anchoring and overlapping area cross-fading, no truncation, output frame count remains unchanged; adjacent blocks fused using Hanning windows
@@ -90,28 +90,22 @@ If you prefer to manage the model manually, ensure the files are placed in the p
 
 ## Video Super-Resolution Model
 
-The **Element_KandinskySR Video Model Loader** downloads the full Diffusers bundle from [kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) on first execution (totaling about 17.4 GB). This must be a complete bundle, with all three components and their `config.json` intact; if manually downloaded, maintain the directory structure:
+The **Element_KandinskySR Video Model Loader** downloads only the three weight files from [kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) on first execution (totaling about 17.4 GB). The model's architecture and sampling configs (`transformer/config.json`, `vae/config.json`, `latent_upscaler/config.json`, `scheduler/scheduler_config.json`, `model_index.json`) are shipped inside the extension at `kandinsky6_vsr/configs/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/`, so they do not need to be downloaded with the model. If downloading manually, only the weights are needed, in this layout:
 
 ```text
 📂 ComfyUI/
 └── 📂 models/
     └── 📂 kandinsky_sr/
         └── 📂 Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/
-            ├── 📄 model_index.json
             ├── 📂 transformer/
-            │   ├── 📄 diffusion_pytorch_model.safetensors (约 3.2 GB)
-            │   └── 📄 config.json
+            │   └── 📄 diffusion_pytorch_model.safetensors (~3.2 GB)
             ├── 📂 vae/
-            │   ├── 📄 diffusion_pytorch_model.safetensors (约 7.0 GB)
-            │   └── 📄 config.json
-            ├── 📂 latent_upscaler/
-            │   ├── 📄 diffusion_pytorch_model.safetensors (约 7.3 GB)
-            │   └── 📄 config.json
-            └── 📂 scheduler/
-                └── 📄 scheduler_config.json
+            │   └── 📄 diffusion_pytorch_model.safetensors (~7.0 GB)
+            └── 📂 latent_upscaler/
+                └── 📄 diffusion_pytorch_model.safetensors (~7.3 GB)
 ```
 
-> Sampling settings (π-Flow grid, shift, starting noise) are read from `transformer/config.json` and `scheduler/scheduler_config.json` upon loading, so do not retain only the weight files. `latent_upscaler`'s `2x` and `4x` models are in the same weight file, and the loader instantiates only the one selected.
+> At load time, any `config.json` / `scheduler_config.json` present in the model folder is used first (compatible with a full Diffusers bundle); when missing, the loader falls back to the configs bundled with the extension. `latent_upscaler`'s `2x` and `4x` models are in the same weight file, and the loader instantiates only the one selected.
 
 ---
 
@@ -123,6 +117,7 @@ The **Element_KandinskySR Video Model Loader** downloads the full Diffusers bund
 | `creativity` (Creativity) | Default `4`; range `0–8` | Calibration step strength. Lower values are closer to the input original; higher values create more texture. |
 | `overlap` (Overlap) | Default `0.25`; range `0–0.75` | Tile overlap. The larger the value, the smoother the seams, but slower the speed. |
 | `tile_batch_size` (Tile Batch Size) | Default `1` | Number of tiles processed together. The model is constrained by computation, and larger batches only increase VRAM (about 2.5 GB more per tile). |
+| `tile_size` (Tile Size) | Default `1024`; range `256–2048`, UI step `64` | Output tile side in pixels; must be a multiple of 16. `1024` is the model's training size. Larger tiles score slightly higher but cost much more VRAM and time (attention cost grows with tile size to the fourth power); smaller tiles save VRAM but drift from the training distribution and may lose some quality. With `torch_compile` enabled, changing `tile_size` triggers a one-time recompile. |
 | `precision` (Precision) | Default `bf16`; optional `fp32` | `bf16` matches the reference; `fp32` doubles the memory. |
 | `attention` (Attention Mechanism) | Default `auto`; optional `sdpa`, `sage` | `auto` follows ComfyUI's attention settings; `sdpa` and `sage` enforce the specified method. |
 | `torch_compile` | Disabled by default | Requires Triton (`triton-windows` on Windows). |

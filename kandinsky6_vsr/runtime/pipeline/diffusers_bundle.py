@@ -36,6 +36,9 @@ VAE = "vae"
 LATENT_UPSCALER = "latent_upscaler"
 SCHEDULER = "scheduler"
 COMPONENTS = (TRANSFORMER, VAE, LATENT_UPSCALER)
+# Configuration files shipped with the extension, used when the model folder
+# only contains the weights (no Diffusers bundle JSONs beside them).
+BUNDLED_CONFIG_ROOT = Path(__file__).resolve().parents[2] / "configs" / "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers"
 
 KVAE_NAME = "video-kvae"
 PIFLOW_SCHEDULER_CLASS = "PiflowScheduler"
@@ -89,6 +92,28 @@ def is_bundle_dir(path: Path) -> bool:
 def is_component_dir(path: Path) -> bool:
     """Whether ``path`` is one model component of a bundle (config + weights)."""
     return (path / COMPONENT_CONFIG).is_file() and (path / COMPONENT_WEIGHTS).is_file()
+
+
+def resolve_component_config_dir(component_dir: Path, component: str) -> Path:
+    """Return the directory holding a component's ``config.json``.
+
+    A full Diffusers bundle keeps the config beside the weights; if the model
+    folder only has the weight files (or a component config is missing), fall
+    back to the configuration shipped inside the extension.
+
+    Raises:
+        FileNotFoundError: If neither location has the component config.
+    """
+    component_dir = Path(component_dir)
+    if (component_dir / COMPONENT_CONFIG).is_file():
+        return component_dir
+    bundled = BUNDLED_CONFIG_ROOT / component
+    if (bundled / COMPONENT_CONFIG).is_file():
+        return bundled
+    raise FileNotFoundError(
+        f"{component_dir / COMPONENT_CONFIG} is missing and the bundled config "
+        f"{bundled / COMPONENT_CONFIG} was not found either."
+    )
 
 
 def read_component_config(component_dir: Path) -> dict[str, Any]:
@@ -254,7 +279,7 @@ def lu_state_prefix(target_scale: str) -> str:
     return f"_models.{indices[target_scale]}."
 
 
-def lu_bank_conf_from_component(lu_dir: Path) -> DictConfig:
+def lu_bank_conf_from_component(lu_dir: Path, weights_dir: Path | None = None) -> DictConfig:
     """Build the latent-upscaler bank conf from the bundle's ``latent_upscaler`` component.
 
     Every upscaler of the bank lives in the one weights file, under its
@@ -262,7 +287,8 @@ def lu_bank_conf_from_component(lu_dir: Path) -> DictConfig:
     names its prefix.
 
     Args:
-        lu_dir: The bundle's ``latent_upscaler`` component directory.
+        lu_dir: Directory holding the component's ``config.json``.
+        weights_dir: Directory holding the component's weights; defaults to ``lu_dir``.
 
     Returns:
         A conf in the bank-YAML layout (``latent_upscaler.models``).
@@ -274,7 +300,7 @@ def lu_bank_conf_from_component(lu_dir: Path) -> DictConfig:
     if "models" not in config:
         msg = f"{lu_dir} is not a latent-upscaler bank component: its config.json has no models list"
         raise ValueError(msg)
-    weights = str(lu_dir / COMPONENT_WEIGHTS)
+    weights = str((Path(weights_dir) if weights_dir is not None else Path(lu_dir)) / COMPONENT_WEIGHTS)
     keys = ()
     if Path(weights).is_file():
         # Inspect only names in the header, never materialize the model tensors.

@@ -9,7 +9,7 @@
 
 适用于 ComfyUI 的 Kandinsky 超分节点集，图像与视频各一套独立节点，模型分开下载，互不依赖。
 
-**图像超分**：一步式 x1 / x2 / x4，由 [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) 驱动。单一 45 亿参数的 Kandinsky 5 Transformer 同时支持这三种倍率（x1 为原分辨率精修）；其文本塔（text tower）和交叉注意力机制已被预烘焙（pre-baked）进小型的时间步（per-timestep）表格中，因此**无需提示词，也无需文本编码器**。每个 1024 px 的输出图块通过 FLUX VAE 进行编码，一步修正后解码。
+**图像超分**：一步式 x1 / x2 / x4，由 [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0) 驱动。单一 45 亿参数的 Kandinsky 5 Transformer 同时支持这三种倍率（x1 为原分辨率精修）；其文本塔（text tower）和交叉注意力机制已被预烘焙（pre-baked）进小型的时间步（per-timestep）表格中，因此**无需提示词，也无需文本编码器**。每个输出图块（默认 1024 px，可通过 `tile_size` 调整）通过 FLUX VAE 进行编码，一步修正后解码。
 
 **视频超分**：x2 / x2.25 / x4，由 [Kandinsky 6.0 VSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers)（蒸馏 2 步 π-Flow-DX）驱动。任意长度的视频都会按 24 fps 对齐帧，再切成相互重叠的窗口逐段处理：段与段之间用锚定 latent 衔接，重叠区做交叉淡化；空间图块用汉宁窗融合。处理不截断视频，输出帧数等于抽帧后的帧数。
 
@@ -29,7 +29,7 @@
 > 虽然官方提供了 [Kandinsky ComfyUI 节点](https://github.com/kandinskylab/kandinsky-image-sr/tree/main/comfyui)，但它需要安装 `diffusers` 库，这经常会导致严重的依赖冲突，并破坏你 ComfyUI 环境中的其他节点。本仓库是独立的替代方案。
 > 
 > * **🚫 告别强依赖**：完全基于 ComfyUI 原生的 `torch` 和 attention 栈重写。**无需安装 `diffusers`。**
-> * **⚡ 性能优化**：深度集成 ComfyUI 内存管理器，显存控制更安全；内置 1024px 无缝平铺，支持可选的 `torch.compile` 加速。
+> * **⚡ 性能优化**：深度集成 ComfyUI 内存管理器，显存控制更安全；内置可调尺寸的无缝平铺（默认 1024px），支持可选的 `torch.compile` 加速。
 > * **🛠️ 更好的体验**：首次运行自动下载模型，支持通过 ComfyUI Manager 轻松安装。
 
 ---
@@ -37,7 +37,7 @@
 ## 功能特性
 
 - **x1、x2 和 x4** - 支持任意尺寸的 `IMAGE` 输入；x1 在原分辨率下重绘细节，批次图像将逐张处理
-- **无缝平铺** - 使用边界感知的汉宁窗（Hanning windows）混合 1024px 输出图块，与参考管线完全一致
+- **无缝平铺** - 使用边界感知的汉宁窗（Hanning windows）混合输出图块（默认 1024px，可用 `tile_size` 调整）
 - **创造力控制** - 支持模型为每种放大倍数预设的九种校准强度
 - **可选的 torch.compile** - 经过短暂的首次编译后，Transformer 速度提升约 30%
 - **视频超分** - 独立节点，x2 / x2.25 / x4；按 24 fps 对齐帧（高帧率抽帧、低帧率保留），按 `segment_frames` 分窗处理（默认 361 帧 / 15 秒一段）并做段间锚定与重叠区交叉淡化，不截断、输出帧数保持不变；相邻图块用汉宁窗融合
@@ -93,28 +93,22 @@ pip install -r requirements.txt
 
 ## 视频超分模型
 
-**Element_KandinskySR Video Model Loader** 在首次执行时从 [kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) 下载完整 Diffusers 捆绑包（合计约 17.4 GB）。这必须是一个完整捆绑包，三个组件及其 `config.json` 缺一不可；如果手动下载，请保持目录结构：
+**Element_KandinskySR Video Model Loader** 在首次执行时从 [kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers) 只下载三个权重文件（合计约 17.4 GB）。模型的结构与采样配置（`transformer/config.json`、`vae/config.json`、`latent_upscaler/config.json`、`scheduler/scheduler_config.json`、`model_index.json`）已内置于扩展的 `kandinsky6_vsr/configs/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/` 目录，无需随模型下载。如果手动下载，只需保持权重的目录结构：
 
 ```text
 📂 ComfyUI/
 └── 📂 models/
     └── 📂 kandinsky_sr/
         └── 📂 Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/
-            ├── 📄 model_index.json
             ├── 📂 transformer/
-            │   ├── 📄 diffusion_pytorch_model.safetensors (约 3.2 GB)
-            │   └── 📄 config.json
+            │   └── 📄 diffusion_pytorch_model.safetensors (约 3.2 GB)
             ├── 📂 vae/
-            │   ├── 📄 diffusion_pytorch_model.safetensors (约 7.0 GB)
-            │   └── 📄 config.json
-            ├── 📂 latent_upscaler/
-            │   ├── 📄 diffusion_pytorch_model.safetensors (约 7.3 GB)
-            │   └── 📄 config.json
-            └── 📂 scheduler/
-                └── 📄 scheduler_config.json
+            │   └── 📄 diffusion_pytorch_model.safetensors (约 7.0 GB)
+            └── 📂 latent_upscaler/
+                └── 📄 diffusion_pytorch_model.safetensors (约 7.3 GB)
 ```
 
-> 采样设置（π-Flow 网格、shift、起始噪声）在加载时从 `transformer/config.json` 和 `scheduler/scheduler_config.json` 读取，因此不要只保留权重文件。`latent_upscaler` 的 `2x` 和 `4x` 两个模型都在同一个权重文件里，加载器只实例化所选的那一个。
+> 加载时优先读取模型目录中已有的 `config.json` / `scheduler_config.json`（兼容完整的 Diffusers 捆绑包）；缺失时自动回退到扩展内置的配置。`latent_upscaler` 的 `2x` 和 `4x` 两个模型都在同一个权重文件里，加载器只实例化所选的那一个。
 
 ---
 
@@ -126,6 +120,7 @@ pip install -r requirements.txt
 | `creativity`（创造力） | 默认 `4`；范围 `0–8` | 校准后的一步强度。较低的值更接近输入原图；较高的值会创造更多纹理。 |
 | `overlap`（重叠度） | 默认 `0.25`；范围 `0–0.75` | 图块重叠度。值越大，接缝越平滑，但速度越慢。 |
 | `tile_batch_size`（图块批次大小） | 默认 `1` | 一起处理的图块数量。模型受计算限制，更大的批次只会增加显存（每多一个图块约多 2.5 GB）。 |
+| `tile_size`（图块尺寸） | 默认 `1024`；范围 `256–2048`，UI 步进 `64` | 输出图块的边长（像素），必须是 16 的倍数。`1024` 是模型训练尺寸；更大的图块细节略好，但显存和耗时急剧增加（注意力开销随尺寸的四次方增长）；更小的图块省显存，但会偏离训练分布，质量可能略降。开启 `torch_compile` 后更换 `tile_size` 会触发一次重新编译。 |
 | `precision`（精度） | 默认 `bf16`；可选 `fp32` | `bf16` 与参考一致；`fp32` 会使内存翻倍。 |
 | `attention`（注意力机制） | 默认 `auto`；可选 `sdpa`、`sage` | `auto` 遵循 ComfyUI 的注意力设置；`sdpa` 和 `sage` 强制使用指定的方式。 |
 | `torch_compile` | 默认禁用 | 需要 Triton（Windows 上为 `triton-windows`）。 |

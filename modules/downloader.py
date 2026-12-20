@@ -14,15 +14,12 @@ REQUIRED_FILES = (TRANSFORMER_FILE, VAE_FILE)
 
 VSR_MODEL_NAME = "Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers"
 VSR_REPO_ID = "kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers"
+# Only the weights live in the model folder; the Diffusers config JSONs are shipped
+# inside the extension (kandinsky6_vsr/configs/...).
 VSR_REQUIRED_FILES = (
     "transformer/diffusion_pytorch_model.safetensors",
-    "transformer/config.json",
     "vae/diffusion_pytorch_model.safetensors",
-    "vae/config.json",
     "latent_upscaler/diffusion_pytorch_model.safetensors",
-    "latent_upscaler/config.json",
-    "scheduler/scheduler_config.json",
-    "model_index.json",
 )
 
 

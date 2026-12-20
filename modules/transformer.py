@@ -194,10 +194,16 @@ class KandinskySRTransformer(nn.Module):
         return rope
 
     def forward(self, latent, timestep):
-        """latent: [B, 16, 128, 128] scaled FLUX latents; returns the flow prediction in the same layout."""
+        """latent: [B, 16, H, W] scaled FLUX latents; returns the flow prediction in the same layout.
+
+        The model was trained on 128x128 latents (1024 px output), but the RoPE is computed
+        for the actual grid, so other latent sizes work too as long as they are divisible
+        by the 2x2 patch size.
+        """
         b, _, h, w = latent.shape
-        if (h, w) != (self.baked_latent_size, self.baked_latent_size):
-            raise ValueError(f"expected {self.baked_latent_size}x{self.baked_latent_size} latents, got {h}x{w}")
+        _, ph, pw = self.patch_size
+        if h % ph or w % pw:
+            raise ValueError(f"latent size {h}x{w} must be divisible by patch size {ph}x{pw}")
         t_index = torch.full((b,), self.timestep_index(timestep), dtype=torch.long, device=latent.device)
         time_embed = _table_lookup(self.time_embed_table, t_index, latent.device)
 
