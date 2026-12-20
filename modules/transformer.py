@@ -21,6 +21,17 @@ def _freqs(dim, max_period=10000.0, device=None):
     return torch.exp(-math.log(max_period) * torch.arange(0, dim, dtype=torch.float32, device=device) / dim)
 
 
+def _table_lookup(table, index, device):
+    """Gather rows from a constant table and land them on the compute device.
+
+    The baked tables are registered buffers on modules that hold no parameters, so
+    ComfyUI's partial/low-VRAM loader never moves them to the GPU. Indexing on the
+    table's own device and moving only the gathered rows keeps this correct in both
+    full-load and low-VRAM modes (one row is a few KB, so the copy is negligible).
+    """
+    return table.index_select(0, index.to(table.device)).to(device=device)
+
+
 class Modulation(nn.Module):
     def __init__(self, time_dim, model_dim, num_params, dtype=None, device=None):
         super().__init__()
@@ -86,7 +97,7 @@ class BakedBlock(nn.Module):
         self.register_buffer("xattn_bias_table", torch.zeros(num_timesteps, model_dim, dtype=torch.float32, device=device))
 
     def forward(self, x, rope, t_index):
-        modulation = self.visual_modulation_table.index_select(0, t_index).unsqueeze(1)
+        modulation = _table_lookup(self.visual_modulation_table, t_index, x.device).unsqueeze(1)
         attn_params, ff_params = torch.chunk(modulation, 2, dim=-1)
 
         shift, scale, gate = torch.chunk(attn_params, 3, dim=-1)
@@ -94,7 +105,7 @@ class BakedBlock(nn.Module):
         h = self.self_attention(h, rope)
         x = (x.float() + gate.float() * h.float()).type_as(x)
 
-        x = (x.float() + self.xattn_bias_table.index_select(0, t_index).unsqueeze(1)).type_as(x)
+        x = (x.float() + _table_lookup(self.xattn_bias_table, t_index, x.device).unsqueeze(1)).type_as(x)
 
         shift, scale, gate = torch.chunk(ff_params, 3, dim=-1)
         h = (self.feed_forward_norm(x.float()) * (scale.float() + 1.0) + shift.float()).type_as(x)
@@ -188,7 +199,7 @@ class KandinskySRTransformer(nn.Module):
         if (h, w) != (self.baked_latent_size, self.baked_latent_size):
             raise ValueError(f"expected {self.baked_latent_size}x{self.baked_latent_size} latents, got {h}x{w}")
         t_index = torch.full((b,), self.timestep_index(timestep), dtype=torch.long, device=latent.device)
-        time_embed = self.time_embed_table.index_select(0, t_index)
+        time_embed = _table_lookup(self.time_embed_table, t_index, latent.device)
 
         x = latent.permute(0, 2, 3, 1).unsqueeze(1).to(self.dtype)  # [B, 1, H, W, C]
         x = self.visual_embeddings(x)
