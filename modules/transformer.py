@@ -32,6 +32,20 @@ def _table_lookup(table, index, device):
     return table.index_select(0, index.to(table.device)).to(device=device)
 
 
+def _rms_norm(norm, x):
+    """nn.RMSNorm whose weight is resolved onto x's device at call time.
+
+    nn.RMSNorm has no ComfyUI cast-weights hook, so in partial/low-VRAM loading it is
+    never promoted to the GPU and its weight stays on the offload device. The weight
+    is only a few hundred bytes, so moving it per call is free and keeps full-load,
+    partial-load and device switching behaviour identical.
+    """
+    weight = norm.weight
+    if weight is not None and weight.device != x.device:
+        weight = weight.to(device=x.device)
+    return torch.nn.functional.rms_norm(x, norm.normalized_shape, weight, norm.eps)
+
+
 class Modulation(nn.Module):
     def __init__(self, time_dim, model_dim, num_params, dtype=None, device=None):
         super().__init__()
@@ -64,8 +78,8 @@ class SelfAttention(nn.Module):
         q = self.to_query(x).reshape(shape)
         k = self.to_key(x).reshape(shape)
         v = self.to_value(x).reshape(shape)
-        q = self.query_norm(q.float()).type_as(q)
-        k = self.key_norm(k.float()).type_as(k)
+        q = _rms_norm(self.query_norm, q.float()).type_as(q)
+        k = _rms_norm(self.key_norm, k.float()).type_as(k)
         q = self._rotary(q, rope)
         k = self._rotary(k, rope)
         # [B, L, H, D] -> [B, H, L, D]; returns [B, L, H*D]
